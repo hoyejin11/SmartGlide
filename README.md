@@ -2,8 +2,8 @@
 
 해커톤 팀 프로젝트(5인). 이 저장소는 그중 **파이썬 코어(센싱 파이프라인, 피처, 물리 계층, 이상탐지, 실시간 판단 루프)와 데이터 판정 기준**을 담고 있습니다.
 
-- 담당(SW-A, AI·소프트웨어 설계 전체): 시스템 아키텍처와 판단 3층 구조 설계, `units.py`, `serial_reader.py`, `features.py`, `physics.py`, `collect_data.py`, `test_pipeline.py`, Isolation Forest 이상탐지와 Random Forest 상황 분류기 설계·학습(`notebooks/`), 실시간 판단 루프 설계, 센서 데이터 수집 판정 기준
-- 팀 공동: 아두이노 펌웨어 업로드·검증과 서보 캘리브레이션 실측(`brake_map.py`의 CAL 값), MDF 카트·브레이크 기구, 전장·배선, Flutter 앱
+- 담당(SW-A, AI·소프트웨어 설계 전체): 시스템 아키텍처와 판단 3층 구조 설계, `units.py`, `serial_reader.py`, `features.py`, `physics.py`, `collect_data.py`, `test_pipeline.py`, Isolation Forest 이상탐지와 Random Forest 상황 분류기 설계·학습(`models/`), 실시간 판단 루프 설계, 센서 데이터 수집 판정 기준
+- 팀 공동: 아두이노 펌웨어 업로드·검증, MDF 카트·브레이크 기구, 전장·배선, Flutter 앱
 
 ## 1. 한 장 요약
 
@@ -61,7 +61,7 @@ PC → 아두이노: `S:<0~90>` (저크 램프 경유), `E:<0~90>` (즉시, 비�
 
 ## 4. IMU 센서값 해석 (요약)
 
-제어와 판정의 근거가 되는 신호 해석입니다. 전체 사전과 위험 판별표는 [`docs/sensor_guide.md`](docs/sensor_guide.md)에 있습니다.
+제어와 판정의 근거가 되는 신호 해석입니다. 전체 사전과 위험 판별표는 [`sensor_guide.md`](sensor_guide.md)에 있습니다.
 
 | 상황 | 보는 값 | 해석 |
 |---|---|---|
@@ -125,15 +125,14 @@ code/
   fake_serial.py    가짜 아두이노. 하드웨어 없이 전체 파이프라인 개발·리허설
   features.py       윈도우 피처 (학습·추론 공용)
   physics.py        r 4종, D_req, 슬립·편하중 헬퍼, 자체 테스트
-  brake_map.py      목표 감속도 → 서보 각도 보간표 (현장 캘리브레이션 값)
+  brake_map.py      목표 감속도 → 서보 각도 보간표 (현재 임시값, 캘리브레이션 전)
   collect_data.py   세션 수집기 + 수신률·채널 생존 리포트
   test_pipeline.py  fake → 변환 → 피처 → 물리 → IF 미니 학습 통합 자가 테스트
-notebooks/
+models/
   01_EDA.ipynb      수집 데이터 점검
   02_IF_train.ipynb Isolation Forest 학습·임계값·저장
   03_RF_train.ipynb Random Forest 학습·혼동행렬·저장
-docs/
-  sensor_guide.md   센서값 사전, 위험 판별표, 디버깅 순서
+sensor_guide.md     센서값 사전, 위험 판별표, 디버깅 순서
 ```
 
 ```bash
@@ -144,20 +143,22 @@ python code/collect_data.py flat --fake --seconds 10   # 가짜 데이터로 수
 python code/collect_data.py flat --port COM5       # 실기 수집 (파일명이 곧 라벨)
 ```
 
-## 8. 현장에서 채워야 하는 상수
+## 8. 물리 상수와 측정 상태
 
-코드의 ★ 표시 값은 자리표시입니다. 실측 없이 쓰면 D_req와 제동 강도가 통째로 틀어집니다.
+치수처럼 실물에서 바로 잴 수 있는 값은 측정해서 넣었습니다. 센서와 서보를 연결해 제동을 걸어 봐야 나오는 값은 대회 중에 측정하지 못해 임시값입니다. 임시값인 채로 쓰면 D_req와 제동 강도가 통째로 틀어집니다.
 
-| 상수 | 위치 | 측정법 |
-|---|---|---|
-| WHEEL_CIRC_M | 펌웨어 | 뒷바퀴 둘레 실측. v의 근거라 가장 먼저 |
-| L_f, H, W | physics.py | 균형점, 전도각 역산, 뒷바퀴 간격 (최악 적재 기준) |
-| CAL 표, A_MAX | brake_map.py, physics.py | 일정 속도로 밀고 각도 30/50/70별 정지거리 → a = v₀²/(2d), 3회 평균 |
-| T_SYS | physics.py | 명령 전송 → 서보 반응 지연 |
-| A_SOFT, FSR_GRIP | 실시간 루프 | 탑승 인형 상체 꺾임 시작 감속의 60~70%, (쥔 최소 + 놓은 최대)/2 |
+| 상수 | 위치 | 상태 | 측정법 |
+|---|---|---|---|
+| WHEEL_CIRC_M | 펌웨어 | 측정 | 뒷바퀴 둘레 실측. v의 근거라 가장 먼저 |
+| L_f, H, W | physics.py | 측정 | 균형점, 전도각 역산, 뒷바퀴 간격 (최악 적재 기준) |
+| CAL 표, A_MAX | brake_map.py, physics.py | 미측정(임시값) | 일정 속도로 밀고 각도 30/50/70별 정지거리 → a = v₀²/(2d), 3회 평균 |
+| T_SYS | physics.py | 미측정(임시값) | 명령 전송 → 서보 반응 지연 |
+| A_SOFT, FSR_GRIP | 실시간 루프 | 미측정(임시값) | 탑승 인형 상체 꺾임 시작 감속의 60~70%, (쥔 최소 + 놓은 최대)/2 |
 
 ## 9. 한계와 다음 단계
 
+- 센서는 하나씩은 동작했지만 전체 값을 한꺼번에 받는 통합은 대회 중에 끝내지 못했습니다. 실물 주행 시험과 실제 주행 데이터 수집은 하지 못했습니다.
+- `models/`의 학습 기록은 `fake_serial.py`로 만든 데이터로 파이프라인을 끝까지 돌려 본 것이며, 실제 성능을 뜻하지 않습니다.
 - ToF 특성상 실내 시연 기준. 야외·직사광선에서는 초음파/레이더 융합이 필요합니다.
 - 저마찰 슬립 루프는 설계까지 하고 시연 범위에서 제외했습니다.
 - 양산 로드맵: 노트북 없이 ESP32 + TinyML로 물리 계층과 IF를 MCU에 올리는 구성. 비전은 안전 계층이 아니라 좌석 점유 인식 같은 비긴급 기능에 배치.
